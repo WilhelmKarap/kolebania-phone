@@ -1,0 +1,11 @@
+node_modules/
+.vercel/
+__pycache__/
+*.pyc
+validation/*.avi
+validation/*.csv
+validation/*.json
+validation/probe.txt
+validation/node-probe.txt
+*.log
+.openai/

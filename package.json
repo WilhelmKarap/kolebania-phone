@@ -1,0 +1,1 @@
+{"name":"kolebania","private":true,"type":"module","scripts":{"test":"node --test tests/*.test.mjs","build":"node -e \"import('node:fs').then(fs=>{if(!fs.existsSync('dist/index.html'))process.exit(1)})\"","start":"node server.mjs"}}
