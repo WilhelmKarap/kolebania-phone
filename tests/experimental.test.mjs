@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {initialMeasurements,response,coefficients,channelAt,profileFromMeasurements} from '../dist/experimental.js';
+import {defaults,render,wav,correction} from '../dist/dsp.js';
+const near=(a,b,tol=1e-8)=>assert.ok(Math.abs(a-b)<tol,`${a} ≠ ${b}`);
+test('all supplied control values at 30 percent',()=>{const expected=[[5,10,30],[10,11.25,30],[15,10,30],[20,30*4/14,30],[25,30*4/23,30],[40,27,30],[60,24,30],[80,3.75,30],[100,30,22.5],[120,30,30]];for(const [f,x,y]of expected){near(channelAt(initialMeasurements,'x',f,30).output,x);near(channelAt(initialMeasurements,'y',f,30).output,y);}});
+test('intermediate B is interpolated before K, never K interpolation',()=>{const b=response(initialMeasurements,30),k=coefficients(initialMeasurements,30);near(b.x,22);near(b.y,8.666666666666668);near(k.x,b.y/b.x);near(k.y,1);const p=profileFromMeasurements(initialMeasurements),s={...defaults(),correction:true,profile:p};near(correction(s,'x',30),k.x);});
+test('same frequency and level gives same predicted swing',()=>{for(let f=5;f<=120;f+=.37){const x=channelAt(initialMeasurements,'x',f,17.4),y=channelAt(initialMeasurements,'y',f,17.4);near(x.swingMm,y.swingMm,1e-9);assert.ok(x.k<=1&&y.k<=1);}});
+test('independent frequencies, cap, outside range and bypass',()=>{const x=channelAt(initialMeasurements,'x',80,70),y=channelAt(initialMeasurements,'y',100,70);near(x.output,3.75);near(y.output,22.5);assert.equal(x.corrected,true);const o=channelAt(initialMeasurements,'x',121,30);near(o.output,30);assert.equal(o.swingMm,null);const s=defaults();near(correction(s,'x',80),1);});
+test('corrected WAV contains expected independent stereo levels',()=>{const s=defaults();s.x.f=80;s.y.f=100;s.x.a=30;s.y.a=30;s.duration=1;s.correction=true;s.profile=profileFromMeasurements(initialMeasurements);const [x,y]=render(s);const rms=a=>Math.sqrt(a.slice(12000,36000).reduce((n,v)=>n+v*v,0)/24000)*Math.SQRT2;near(rms(x),.0375,.0001);near(rms(y),.225,.0001);const v=new DataView(wav([x,y]));assert.equal(v.getUint16(22,true),2);assert.equal(v.getUint32(40,true),x.length*4);});
