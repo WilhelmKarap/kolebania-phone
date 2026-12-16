@@ -1,4 +1,4 @@
-import {coefficients} from './experimental.js';
+import {coefficients} from './experimental.js?v=6';
 export const TAU=2*Math.PI;
 export const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export const defaults=()=>({mode:'tone',shape:'circle',x:{f:60,a:10,p:0,on:true},y:{f:60,a:10,p:90,on:true},duration:10,start:30,end:240,step:30,dwell:1,pause:0.25,repeats:1,law:'linear',limit:30,correction:false,profile:null});
@@ -25,7 +25,7 @@ export function interpolate(points,f,key='k'){
  if(!points?.length||f<points[0].f||f>points.at(-1).f)return null;
  const j=points.findIndex(p=>p.f>=f);if(j===0)return points[0][key];const a=points[j-1],b=points[j];return a[key]+(b[key]-a[key])*(f-a.f)/(b.f-a.f);
 }
-export function correction(s,ch,f){if(!s.correction)return 1;if(s.profile?.source==='experiment-186cm')return coefficients(s.profile.measurements,f)?.[ch]??1;return interpolate(s.profile?.[ch],f)??0;}
+export function correction(s,ch,f){if(!s.correction)return 1;if(s.profile?.source==='experiment-185cm')return coefficients(s.profile.measurements,f)?.[ch]??1;return interpolate(s.profile?.[ch],f)??0;}
 export class Generator{
  constructor(s,sr){this.s=JSON.parse(JSON.stringify(s));this.sr=sr;this.i=0;this.ph=[0,0];this.cur=[{...s.x,a:s.x.on?s.x.a:0},{...s.y,a:s.y.on?s.y.a:0}];this.amps=[0,0];this.set(s);}
  set(s){this.s=JSON.parse(JSON.stringify(s));this.steps=s.mode==='steps'?frequencies(s):null;}
