@@ -1,5 +1,5 @@
-import {setupTravel,readPlan,showStep,lockTest} from './travel-ui.js?v=9';
-import {TravelGenerator} from './travel.js?v=9';
+import {setupTravel,readPlan,showStep,lockTest} from './travel-ui.js?v=10';
+import {TravelGenerator} from './travel.js?v=10';
 import {initialMeasurements,validMeasurements,coefficients,channelAt,profileFromMeasurements} from './experimental.js?v=6';
 import {defaults,validate,Generator,totalTime,schedule,render,wav,spectrum,fit,makeProfile,checkProfile,correction,firKernel,convolve,clamp,TAU} from './dsp.js?v=6';
 import {gray,patch,track} from './tracking.js';
@@ -52,7 +52,7 @@ function drawTest(){try{const s=readTest(),T=totalTime(s),pts=[];for(let i=0;i<6
 for(const id of ['testMode','testCorrection','start','end','step','dwell','pause','repeats','sweepDuration','law','testChannel'])$(id).onchange=drawTest;
 async function audioContext(){if(!ctx){ctx=new(window.AudioContext||window.webkitAudioContext)();}if(ctx.state!=='running')await ctx.resume();return ctx;}
 async function stop(immediate=false){lockTest(false);playing=false;animating=false;if(master&&ctx){const g=master;g.gain.cancelScheduledValues(ctx.currentTime);if(immediate){g.gain.setValueAtTime(0,ctx.currentTime);g.disconnect();}else{g.gain.setTargetAtTime(0,ctx.currentTime,.008);setTimeout(()=>{g.disconnect();},60);}master=null;}if(node){const old=node;if(immediate)old.disconnect();else setTimeout(()=>old.disconnect(),60);node=null;}if(source){try{source.stop();}catch{}source=null;}if(wake){try{await wake.release();}catch{}wake=null;}text('status','Остановлено · звук выключен');$('play').disabled=false;drawGenerator();}
-async function start(s){const token=++launchToken;if(!s.travel)validate(s);await stop();if(token!==launchToken)return;const a=await audioContext();if(token!==launchToken)return;if(!s.travel)validate(s,a.sampleRate);try{await a.audioWorklet.addModule('generator-worklet.js?v=9');}catch(e){throw Error('Браузер не поддерживает генератор AudioWorklet. Откройте актуальный Chrome или Safari по HTTPS.');}if(token!==launchToken)return;
+async function start(s){const token=++launchToken;if(!s.travel)validate(s);await stop();if(token!==launchToken)return;const a=await audioContext();if(token!==launchToken)return;if(!s.travel)validate(s,a.sampleRate);try{await a.audioWorklet.addModule('generator-worklet.js?v=10');}catch(e){throw Error('Браузер не поддерживает генератор AudioWorklet. Откройте актуальный Chrome или Safari по HTTPS.');}if(token!==launchToken)return;
  if(s.travel)s=readPlan(activeTab);
  const n=new AudioWorkletNode(a,'stereo-generator',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],processorOptions:s});
  node=n;master=a.createGain();master.gain.value=1;n.connect(master).connect(a.destination);liveState=copy(s);
@@ -61,11 +61,11 @@ async function start(s){const token=++launchToken;if(!s.travel)validate(s);await
   if(e.data==='done'){stop();return;}
   if(s.travel&&Number.isFinite(e.data.seconds)){
    showStep(activeTab,liveState,e.data.seconds);
-   text('status',(120-e.data.seconds)+' с');
+   text('status',Math.max(0,Math.ceil(s.duration-e.data.seconds))+' с');
   }
  };
  playing=true;animating=!s.travel;started=performance.now();$('play').disabled=true;
- if(s.travel){lockTest(activeTab==='stair');showStep(activeTab,s,0);text('status','120 с');}
+ if(s.travel){lockTest(activeTab==='stair');showStep(activeTab,s,0);text('status',s.duration+' с');}
  else text('status',`${s.mode==='tone'?'Сигнал':s.mode==='steps'?'Ступени':'ЛЧМ'} · ${totalTime(s).toFixed(1)} с`);
  try{const w=await navigator.wakeLock?.request('screen');if(node===n)wake=w;else await w?.release();}catch{}
  if(node===n&&animating)animate();
@@ -82,7 +82,7 @@ setupTravel((id,s)=>{
   if(i%240000===0)await new Promise(r=>setTimeout(r,0));
   const pair=g.next();for(let c=0;c<2;c++)channels[c][i]=Math.round(pair[c]*32767)/(pair[c]<0?32768:32767);
  }
- download(wav(channels,sr),'kolebania-'+s.mode+'-'+s.axis+'-'+(s.percent==null?s.mm+'mm':s.percent+'pct'+(s.referenceMm?'-local-'+s.referenceMm+'mm':''))+'.wav','audio/wav');
+ download(wav(channels,sr),'kolebania-'+s.mode+'-'+s.duration+'s-'+(s.interpolated?'interp-':'')+s.axis+'-'+(s.percent==null?s.mm+'mm':s.percent+'pct'+(s.referenceMm?'-local-'+s.referenceMm+'mm':''))+'.wav','audio/wav');
  if(!playing&&isTravel())text('status','WAV готов');
 }));
 let lastDraw=0;function animate(now=performance.now()){if(!animating)return;if(now-lastDraw>50){drawGenerator();lastDraw=now;}requestAnimationFrame(animate);}

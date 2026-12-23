@@ -90,3 +90,32 @@ test('corrected step playback at 40 Hz accepts a live adjustment without restart
  const [x,y]=g.next();
  assert.ok(Math.abs(x-.051)<1e-10&&Math.abs(y-.0255)<1e-10);
 });
+import {interpolatedSteps,timedSteps,stepIndex} from '../dist/travel.js';
+test('interpolate within one calibration, never boost or activate muted channels',()=>{
+ for(const axis of ['x','y','xy']){
+  const s=interpolatedSteps(axis,8.5);
+  for(const {hz,gain} of s.points){
+   const k=hz===30?160/525:hz===40?125/165:1;
+   assert.ok(Math.abs(gain[0]-(axis==='y'?0:.085*k))<1e-10);
+   assert.equal(gain[1],axis==='x'?0:.085);
+  }
+ }
+});
+test('all durations preserve 12 steps, zero-phase boundaries and exact stop',()=>{
+ const base=interpolatedSteps('xy',8.5);
+ for(const d of [0,5,11,130])assert.throws(()=>timedSteps(base,d));
+ for(let d=10;d<=120;d+=10)for(const sr of [44100,48000]){
+  const s=timedSteps(base,d),g=new TravelGenerator(s,sr);
+  assert.equal(s.boundaries[12],d);
+  for(let i=0;i<12;i++){
+   const t=s.boundaries[i];
+   assert.equal(stepIndex(s,t),i);
+   assert.ok(Math.abs(t-d*i/12)<.051);
+   g.i=Math.round(t*sr);
+   assert.deepEqual(g.next(),[0,0]);
+   assert.equal(g.step,i);
+   assert.ok(Math.abs(g.next()[0]-s.points[i].gain[0]*Math.sin(2*Math.PI*s.points[i].hz/sr))<1e-12);
+  }
+  g.i=d*sr;assert.deepEqual(g.next(),[0,0]);
+ }
+});

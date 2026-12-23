@@ -1,25 +1,31 @@
-import {plan,correctedSteps} from './travel.js?v=9';
+import {plan,correctedSteps,interpolatedSteps,timedSteps,stepIndex} from './travel.js?v=10';
 const $=id=>document.getElementById(id);
 const fmt=(n,d=2)=>n.toFixed(d).replace('.',',');
 export function setupTravel(change,save){
  for(const id of ['flat','stair']){
   const test=id==='stair',box=$(id);
   box.innerHTML=`<div class="card">
-   <h2>${test?'Ступенчатый тест · 2 минуты':'Постоянный размах'}</h2>
-   <p class="badge">${test?'10–120 Гц · шаг 10 Гц · по 10 с без пауз':'5–120 Гц · до 2 мм от края до края'}</p>
+   <h2>${test?'Ступенчатый тест':'Постоянный размах'}</h2>
+   <p class="badge">${test?'10–120 Гц · 12 ступеней без пауз':'5–120 Гц · до 2 мм от края до края'}</p>
    <label>Направление<select id="${id}Axis">
     <option value="x">По горизонтали (X)</option><option value="y">По вертикали (Y)</option>
     <option value="xy">X и Y синфазно</option>${test?'':'<option value="circle">Круг (сдвиг 90°)</option>'}
    </select></label>
    ${test?'':'<label>Частота, Гц<input type="number" id="flatHz" min="5" max="120" step="0.1" value="60"></label><input aria-label="Изменить частоту" id="flatSlide" type="range" min="5" max="120" step="0.1" value="60" style="width:100%">'}
-   ${test?`<label>Режим сигнала<select id="stairMode">
+   ${test?`<label>Общая длительность · <strong id="stairTimeText"></strong>
+    <input id="stairTime" type="range" min="10" max="120" step="10" value="120">
+    <small id="stairDwell"></small>
+   </label>
+   <label>Режим сигнала<select id="stairMode">
     <option value="mm">Постоянный размах, мм</option>
+    <option value="interp">Коррекция по соседним частотам</option>
     <option value="local">Ручной уровень с коррекцией АЧХ</option>
     <option value="level">Ручной уровень, %</option>
    </select></label>
    <div id="stairManual" hidden>
     <label>Уровень сигнала · <strong id="stairLevelText"></strong>
      <input type="range" min="0" max="30" step="0.5" value="3" id="stairLevel"></label>
+    <p id="stairInterp" class="notice" hidden>По замерам при 30 % сигнал X на 30 Гц составляет 30,5 % заданного уровня, на 40 Гц 75,8 %. Y без ослабления. Начните с малого уровня. Размах может зависеть от частоты.</p>
     <div id="stairLocal" hidden>
      <label>Опорный размах при 8,5 % · <strong id="stairRefText"></strong>
       <input id="stairRef" type="range" min="0.5" max="5" step="0.5" value="2"></label>
@@ -45,7 +51,13 @@ export function setupTravel(change,save){
    if(test){
     const manual=$('stairMode').value!=='mm',local=$('stairMode').value==='local';
     $('stairLocal').hidden=!local;
-    $('stairRaw').hidden=local;
+    $('stairRaw').hidden=$('stairMode').value!=='level';
+    $('stairInterp').hidden=$('stairMode').value!=='interp';
+    const duration=+$('stairTime').value;
+    $('stairTimeText').textContent=duration+' с';
+    $('stairDwell').textContent=duration%12?'В среднем '+fmt(duration/12)+' с на частоту':'По '+duration/12+' с на частоту';
+    $('stairWav').textContent='Скачать WAV · '+duration+' с';
+    $('stairProgress').max=duration;
     const ref=+$('stairRef').value;
     $('stairRefText').textContent=fmt(ref,1)+' мм';
     $('stairPrediction').textContent='Расчётный размах в корректируемых точках при выбранном уровне ≈ '+fmt(ref*+$('stairLevel').value/8.5)+' мм. Оценка предполагает линейный отклик.';
@@ -58,7 +70,7 @@ export function setupTravel(change,save){
    try{s=readPlan(id);}catch(err){$(id+'Read').textContent=err.message;$(id+'Wav').disabled=true;return;}
    $(id+'Wav').disabled=test&&$('stairMode').disabled;
    showStep(id,s,test&&$('stairMode').disabled?$('stairProgress').value:0);
-   if(test)$(id+'Table').innerHTML='<table style="width:100%;text-align:center"><thead><tr><th>с</th><th>Гц</th><th>X, %</th><th>Y, %</th></tr></thead><tbody>'+s.points.map(({hz,gain},i)=>`<tr><td>${10*i}–${10*i+10}</td><td>${hz}</td><td>${fmt(100*gain[0],3)}</td><td>${fmt(100*gain[1],3)}</td></tr>`).join('')+'</tbody></table>';
+   if(test)$(id+'Table').innerHTML='<table style="width:100%;text-align:center"><thead><tr><th>с</th><th>Гц</th><th>X, %</th><th>Y, %</th></tr></thead><tbody>'+s.points.map(({hz,gain},i)=>`<tr><td>${fmt(s.boundaries[i],1)}–${fmt(s.boundaries[i+1],1)}</td><td>${hz}</td><td>${fmt(100*gain[0],3)}</td><td>${fmt(100*gain[1],3)}</td></tr>`).join('')+'</tbody></table>';
    if(e)change(id,s);
   };
   box.addEventListener('input',update);
@@ -68,12 +80,15 @@ export function setupTravel(change,save){
 }
 export function readPlan(id){
  if(id==='flat'&&!$('flatHz').validity.valid)throw Error('Выберите 5–120 Гц с шагом 0,1 Гц.');
- if(id==='stair'&&$('stairMode').value==='local')return correctedSteps($('stairAxis').value,+$('stairLevel').value,+$('stairRef').value);
- if(id==='stair'&&$('stairMode').value==='level')return plan(true,0,null,$('stairAxis').value,+$('stairLevel').value);
- return plan(id==='stair',+$('flatHz').value,+$(id+'Mm').value,$(id+'Axis').value);
+ if(id==='flat')return plan(false,+$('flatHz').value,+$('flatMm').value,$('flatAxis').value);
+ const mode=$('stairMode').value,axis=$('stairAxis').value,pct=+$('stairLevel').value;
+ const s=mode==='interp'?interpolatedSteps(axis,pct):
+  mode==='local'?correctedSteps(axis,pct,+$('stairRef').value):
+  mode==='level'?plan(true,0,null,axis,pct):plan(true,0,+$('stairMm').value,axis);
+ return timedSteps(s,+$('stairTime').value);
 }
 export function showStep(id,s,seconds){
- const i=s.mode==='steps'?Math.min(11,Math.floor(seconds/10)):0;
+ const i=s.mode==='steps'?stepIndex(s,seconds):0;
  const {hz,gain}=s.points[i];
  $(id+'Read').textContent=(s.mode==='steps'?'Шаг '+(i+1)+'/12 · ':'')+hz+' Гц · X '+fmt(gain[0]*100,3)+' % · Y '+fmt(gain[1]*100,3)+' %';
  $(id+'Progress').value=seconds;

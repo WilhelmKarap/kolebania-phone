@@ -34,9 +34,36 @@ export function correctedSteps(axis,percent,referenceMm){
  }
  return s;
 }
+// Normalize only within the 30% series. Do not mix absolute readings at 8.5%.
+export function interpolatedSteps(axis,percent){
+ const s=plan(true,0,null,axis,percent);
+ s.interpolated=true;
+ for(const {hz,gain} of s.points){
+  if(hz===30||hz===40){
+   const t=(hz-20)/30;
+   const target=rows[4].x*(1-t)+rows[10].x*t;
+   gain[0]*=Math.min(1,target/rows[hz/5].x);
+  }
+  if(hz===40)gain[1]*=Math.min(1,(rows[6].y+rows[10].y)/(2*rows[8].y));
+ }
+ return s;
+}
+export function timedSteps(s,duration){
+ if(s.mode!=='steps'||!Number.isInteger(duration)||duration<10||duration>120||duration%10)
+  throw Error('Выберите длительность от 10 до 120 с с шагом 10 с.');
+ // Common zero-phase boundaries for all multiples of 10 Hz.
+ const boundaries=Array.from({length:13},(_,i)=>Math.round(i*duration*10/12)/10);
+ return {...s,duration,boundaries};
+}
+export function stepIndex(s,seconds){
+ if(!s.boundaries)return Math.min(11,Math.floor(seconds/10));
+ let i=0;
+ while(i<11&&seconds>=s.boundaries[i+1])i++;
+ return i;
+}
 export class TravelGenerator{
  constructor(s,sr){
-  this.sr=sr;this.i=0;this.phase=0;this.set(s);
+  this.sr=sr;this.step=0;this.ends=s.boundaries?.slice(1).map(t=>Math.round(t*sr));this.i=0;this.phase=0;this.set(s);
   this.current=[...this.s.points[0].gain];this.smooth=1-Math.exp(-1/(.012*sr));
   this.out=[0,0];this.offset=s.axis==="circle"?Math.PI/2:0;
  }
@@ -46,13 +73,15 @@ export class TravelGenerator{
   else this.s=s;
  }
  next(){
+  if(this.ends)while(this.step<11&&this.i>=this.ends[this.step])this.step++;
+  const index=this.ends?this.step:Math.floor(this.i/(10*this.sr));
   if(this.pending){
-   const f=this.s.points[Math.floor(this.i/(10*this.sr))]?.hz;
+   const f=this.s.points[index]?.hz;
    if(f && (this.i%this.sr)*f%this.sr<f){this.s=this.pending;this.pending=null;}
   }
   const {mode,points,duration,axis}=this.s,sr=this.sr,n=this.i++,out=this.out;
   if(n>=sr*duration){out.fill(0);return out;}
-  const test=mode==='steps',p=points[test?Math.floor(n/(10*sr)):0];
+  const test=mode==='steps',p=points[test?index:0];
   // Each test step contains an integer number of cycles. Both sine channels
   // cross zero together at boundaries. No pause, DC term or gain carry-over.
   const phase=test?tau*((n%sr)*p.hz%sr)/sr:this.phase;
