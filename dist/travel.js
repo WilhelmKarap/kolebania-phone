@@ -19,6 +19,21 @@ export function plan(test,f,mm,axis,percent=null){
  const points=(test?steps:[f]).map(hz=>({hz,gain:levels(hz,mm,axis)}));
  return {travel:true,mode:test?'steps':'tone',duration:120,mm,axis,points};
 }
+// Full travel measured in manual mode at 8.5%. Missing entries pass through.
+export function correctedSteps(axis,percent,referenceMm){
+ if(!Number.isFinite(referenceMm)||referenceMm<.5||referenceMm>5)
+  throw Error('Выберите опорный размах от 0,5 до 5 мм.');
+ const s=plan(true,0,null,axis,percent);
+ s.referenceMm=referenceMm;
+ for(const {hz,gain} of s.points){
+  if(hz===30)gain[0]*=referenceMm/20;
+  if(hz===40){
+   gain[0]*=referenceMm/5;
+   gain[1]*=referenceMm/10;
+  }
+ }
+ return s;
+}
 export class TravelGenerator{
  constructor(s,sr){
   this.sr=sr;this.i=0;this.phase=0;this.set(s);

@@ -68,3 +68,25 @@ test('live level change waits for a new cycle, preserves time and pauses neither
  assert.ok(g.next().every(x=>Math.abs(x-.20)<1e-10));
  assert.equal(g.i,483001);
 });
+import {correctedSteps} from '../dist/travel.js';
+test('local compensation only changes three measured axis/frequency pairs',()=>{
+ const s=correctedSteps('xy',8.5,2);
+ for(const {hz,gain} of s.points){
+  const wanted=hz===30?[.0085,.085]:hz===40?[.034,.017]:[.085,.085];
+  gain.forEach((v,i)=>assert.ok(Math.abs(v-wanted[i])<1e-12));
+ }
+ for(const axis of ['x','y','xy'])for(const pct of [0,3,8.5,30])for(const mm of [.5,2,5]){
+  const raw=plan(true,0,null,axis,pct);
+  correctedSteps(axis,pct,mm).points.forEach(({gain},i)=>gain.forEach((g,c)=>assert.ok(g>=0&&g<=raw.points[i].gain[c])));
+ }
+ for(const bad of [0,5.1,NaN])assert.throws(()=>correctedSteps('xy',8.5,bad));
+});
+test('corrected step playback at 40 Hz accepts a live adjustment without restarting',()=>{
+ const g=new TravelGenerator(correctedSteps('xy',8.5,2),48000);
+ g.i=30*48000+300;
+ assert.ok(Math.abs(g.next()[0]-.034)<1e-10);
+ g.set(correctedSteps('xy',8.5,3));
+ while(g.i<30*48000+1500)g.next();
+ const [x,y]=g.next();
+ assert.ok(Math.abs(x-.051)<1e-10&&Math.abs(y-.0255)<1e-10);
+});
