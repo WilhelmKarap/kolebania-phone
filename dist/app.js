@@ -1,3 +1,5 @@
+import {setupTravel,readPlan,showStep,lockTest} from './travel-ui.js';
+import {TravelGenerator} from './travel.js';
 import {initialMeasurements,validMeasurements,coefficients,channelAt,profileFromMeasurements} from './experimental.js?v=6';
 import {defaults,validate,Generator,totalTime,schedule,render,wav,spectrum,fit,makeProfile,checkProfile,correction,firKernel,convolve,clamp,TAU} from './dsp.js?v=6';
 import {gray,patch,track} from './tracking.js';
@@ -22,7 +24,8 @@ function download(data,name,type){const b=data instanceof Blob?data:new Blob([da
 function json(v,name){download(JSON.stringify(v,null,2),name,'application/json');}
 function csv(data){const lines=data.replace(/^\uFEFF/,'').trim().split(/\r?\n/);const sep=lines[0].includes(';')?';':',';const head=lines.shift().split(sep).map(x=>x.trim().toLowerCase());return lines.filter(x=>x.trim()).map(line=>Object.fromEntries(line.split(sep).map((v,i)=>[head[i],v.trim()])));}
 function csvDownload(data,keys,name){download('\uFEFF'+keys.join(',')+'\r\n'+data.map(r=>keys.map(k=>r[k]??'').join(',')).join('\r\n'),name,'text/csv;charset=utf-8');}
-function tab(id){launchToken++;stop(true);activeTab=id;const host=$(id==='corrected'?'corrected':'generator');for(const el of generatorContent)host.append(el);$('soundHint').hidden=id==='corrected';document.querySelectorAll('main>section').forEach(s=>s.hidden=s.id!==id);document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===id));drawAll();}
+const isTravel=()=>activeTab==='flat'||activeTab==='stair';
+function tab(id){launchToken++;stop(true);activeTab=id;if(isTravel())text('status','Готово');const host=$(id==='corrected'?'corrected':'generator');for(const el of generatorContent)host.append(el);$('soundHint').hidden=id==='corrected';document.querySelectorAll('main>section').forEach(s=>s.hidden=s.id!==id);document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===id));drawAll();}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
 function controls(){for(const ch of ['x','y']){const box=document.createElement('div');box.innerHTML=`<h3>Канал ${ch.toUpperCase()}</h3><label class="inline"><input id="${ch}on" type="checkbox">Включён</label><label>Частота, Гц<input id="${ch}f" type="number" min="0.1" step="0.1"></label><label>Уровень, %<input id="${ch}a" type="number" min="0" max="100"></label><label>Фаза, °<input id="${ch}p" type="number" min="0" max="360"></label><small id="${ch}db"></small>`;$('channelControls').append(box);for(const key of ['on','f','a','p'])$(ch+key).addEventListener('change',safe(()=>{const s=copy(state);s[ch][key]=key==='on'?$(ch+key).checked:num(ch+key);if(key==='f'&&$('link').checked)s[ch==='x'?'y':'x'].f=s[ch].f;validate(s);state=s;sync();changed();}));}}
 controls();
@@ -48,12 +51,43 @@ function readTest(){const s=copy(state);s.mode=$('testMode').value;s.correction=
 function drawTest(){try{const s=readTest(),T=totalTime(s),pts=[];for(let i=0;i<600;i++){const t=i*T/600,q=schedule(s,t);pts.push([t,q.active?q.f:NaN]);}axes('testPlot','с','Гц',[{points:pts,color:colors[0]}]);text('testInfo',`Всего ${T.toFixed(2)} с · ${s.mode==='steps'?'Ступени':'Плавный проход'} · ${s.correction?'с коррекцией':'без коррекции'}`);}catch(e){text('testInfo',e.message);}}
 for(const id of ['testMode','testCorrection','start','end','step','dwell','pause','repeats','sweepDuration','law','testChannel'])$(id).onchange=drawTest;
 async function audioContext(){if(!ctx){ctx=new(window.AudioContext||window.webkitAudioContext)();}if(ctx.state!=='running')await ctx.resume();return ctx;}
-async function stop(immediate=false){playing=false;animating=false;if(master&&ctx){const g=master;g.gain.cancelScheduledValues(ctx.currentTime);if(immediate){g.gain.setValueAtTime(0,ctx.currentTime);g.disconnect();}else{g.gain.setTargetAtTime(0,ctx.currentTime,.008);setTimeout(()=>{g.disconnect();},60);}master=null;}if(node){const old=node;if(immediate)old.disconnect();else setTimeout(()=>old.disconnect(),60);node=null;}if(source){try{source.stop();}catch{}source=null;}if(wake){try{await wake.release();}catch{}wake=null;}text('status','Остановлено · звук выключен');$('play').disabled=false;drawGenerator();}
-async function start(s){const token=++launchToken;validate(s);await stop();if(token!==launchToken)return;const a=await audioContext();if(token!==launchToken)return;validate(s,a.sampleRate);try{await a.audioWorklet.addModule('generator-worklet.js?v=6');}catch(e){throw Error('Браузер не поддерживает генератор AudioWorklet. Откройте актуальный Chrome или Safari по HTTPS.');}if(token!==launchToken)return;
- const n=new AudioWorkletNode(a,'stereo-generator',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],processorOptions:s});node=n;master=a.createGain();master.gain.value=1;n.connect(master).connect(a.destination);liveState=copy(s);n.port.onmessage=e=>{if(e.data==='done'&&node===n)stop();};playing=true;animating=true;started=performance.now();$('play').disabled=true;text('status',`${s.mode==='tone'?'Сигнал':s.mode==='steps'?'Ступени':'ЛЧМ'} · ${totalTime(s).toFixed(1)} с`);try{wake=await navigator.wakeLock?.request('screen');}catch{}animate();}
+async function stop(immediate=false){lockTest(false);playing=false;animating=false;if(master&&ctx){const g=master;g.gain.cancelScheduledValues(ctx.currentTime);if(immediate){g.gain.setValueAtTime(0,ctx.currentTime);g.disconnect();}else{g.gain.setTargetAtTime(0,ctx.currentTime,.008);setTimeout(()=>{g.disconnect();},60);}master=null;}if(node){const old=node;if(immediate)old.disconnect();else setTimeout(()=>old.disconnect(),60);node=null;}if(source){try{source.stop();}catch{}source=null;}if(wake){try{await wake.release();}catch{}wake=null;}text('status','Остановлено · звук выключен');$('play').disabled=false;drawGenerator();}
+async function start(s){const token=++launchToken;if(!s.travel)validate(s);await stop();if(token!==launchToken)return;const a=await audioContext();if(token!==launchToken)return;if(!s.travel)validate(s,a.sampleRate);try{await a.audioWorklet.addModule('generator-worklet.js?v=7');}catch(e){throw Error('Браузер не поддерживает генератор AudioWorklet. Откройте актуальный Chrome или Safari по HTTPS.');}if(token!==launchToken)return;
+ if(s.travel)s=readPlan(activeTab);
+ const n=new AudioWorkletNode(a,'stereo-generator',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],processorOptions:s});
+ node=n;master=a.createGain();master.gain.value=1;n.connect(master).connect(a.destination);liveState=copy(s);
+ n.port.onmessage=e=>{
+  if(node!==n)return;
+  if(e.data==='done'){stop();return;}
+  if(s.travel&&Number.isFinite(e.data.seconds)){
+   showStep(activeTab,liveState,e.data.seconds);
+   text('status',(120-e.data.seconds)+' с');
+  }
+ };
+ playing=true;animating=!s.travel;started=performance.now();$('play').disabled=true;
+ if(s.travel){lockTest(activeTab==='stair');showStep(activeTab,s,0);text('status','120 с');}
+ else text('status',`${s.mode==='tone'?'Сигнал':s.mode==='steps'?'Ступени':'ЛЧМ'} · ${totalTime(s).toFixed(1)} с`);
+ try{const w=await navigator.wakeLock?.request('screen');if(node===n)wake=w;else await w?.release();}catch{}
+ if(node===n&&animating)animate();
+}
+setupTravel((id,s)=>{
+ if(id===activeTab&&node&&playing&&liveState?.travel){
+  liveState=s;node.port.postMessage(s);
+ }
+},safe(async s=>{
+ const sr=48000,g=new TravelGenerator(s,sr),count=s.duration*sr;
+ const channels=[new Float32Array(count),new Float32Array(count)];
+ text('status','Подготовка WAV…');
+ for(let i=0;i<count;i++){
+  if(i%240000===0)await new Promise(r=>setTimeout(r,0));
+  const pair=g.next();for(let c=0;c<2;c++)channels[c][i]=Math.round(pair[c]*32767)/(pair[c]<0?32768:32767);
+ }
+ download(wav(channels,sr),'kolebania-'+s.mode+'-'+s.axis+'-'+s.mm+'mm.wav','audio/wav');
+ if(!playing&&isTravel())text('status','WAV готов');
+}));
 let lastDraw=0;function animate(now=performance.now()){if(!animating)return;if(now-lastDraw>50){drawGenerator();lastDraw=now;}requestAnimationFrame(animate);}
-click('play',()=>start({...activeState(),mode:'tone'}));click('stop',()=>{launchToken++;return stop();});click('demo',async()=>{launchToken++;await stop();animating=true;started=performance.now();text('status','Просмотр · без звука');animate();});
-document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});window.addEventListener('pagehide',stop);
+click('play',()=>start(isTravel()?readPlan(activeTab):{...activeState(),mode:'tone'}));click('stop',()=>{launchToken++;return stop();});click('demo',async()=>{launchToken++;await stop();animating=true;started=performance.now();text('status','Просмотр · без звука');animate();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){launchToken++;stop(true);}});window.addEventListener('pagehide',()=>{launchToken++;stop(true);});
 async function exportSignal(s){text('status','Подготовка WAV…');await new Promise(r=>setTimeout(r,30));const a=render(s);download(wav(a),`kolebania-${s.mode}${s.correction?'-corrected':''}.wav`,'audio/wav');json({...s,sampleRate:48000,channelMapping:{x:'L',y:'R'},created:new Date().toISOString()},`kolebania-${s.mode}-plan.json`);text('status','WAV и план сохранены');}
 click('saveWav',()=>exportSignal({...activeState(),mode:'tone'}));click('testPlay',()=>start(readTest()));click('testExport',()=>exportSignal(readTest()));click('planExport',()=>json({...readTest(),sampleRate:48000},'experiment-plan.json'));
 function parseResponse(data){const a=csv(data).map(r=>{const channel=(r.channel||'').toLowerCase(),f=Number(r.f),input=Number(r.input??.1),output=Number(r.output??(Number(r.h)*input)),h=r.h!==undefined?Number(r.h):output/input;return {channel,f,input,output,h,valid:!['false','0'].includes(r.valid),r2:r.r2?Number(r.r2):null};});if(!a.length||a.length>4096||a.some(r=>!['x','y'].includes(r.channel)||![r.f,r.input,r.output,r.h].every(Number.isFinite)||r.f<=0||r.input<=0||r.input>1||r.output<0||r.h<0))throw Error('Неверный CSV. Нужны channel,f,input,output или channel,f,h. input — от 0 до 1.');return a;}

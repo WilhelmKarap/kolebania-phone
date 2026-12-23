@@ -1,0 +1,38 @@
+import {initialMeasurements as rows} from './experimental.js?v=6';
+const tau=2*Math.PI;
+export const steps=Array.from({length:12},(_,i)=>10*(i+1));
+// Full peak-to-peak travel at 30% digital amplitude, unmodified measurements.
+export function levels(f,mm,axis){
+ if(!Number.isFinite(f)||f<5||f>120||!Number.isFinite(mm)||mm<.1||mm>2||!['x','y','xy','circle'].includes(axis))throw Error('Частота 5–120 Гц, размах 0,1–2 мм.');
+ const i=Math.floor(f/5),t=f/5-i;
+ const gain=k=>.30*mm/(rows[i][k]*(1-t)+rows[Math.ceil(f/5)][k]*t);
+ return [axis==='y'?0:gain('x'),axis==='x'?0:gain('y')];
+}
+export function plan(test,f,mm,axis){
+ const points=(test?steps:[f]).map(hz=>({hz,gain:levels(hz,mm,axis)}));
+ return {travel:true,mode:test?'steps':'tone',duration:120,mm,axis,points};
+}
+export class TravelGenerator{
+ constructor(s,sr){
+  this.sr=sr;this.i=0;this.phase=0;this.set(s);
+  this.current=[...this.s.points[0].gain];this.smooth=1-Math.exp(-1/(.012*sr));
+  this.out=[0,0];this.offset=s.axis==="circle"?Math.PI/2:0;
+ }
+ set(s){this.s=s;}
+ next(){
+  const {mode,points,duration,axis}=this.s,sr=this.sr,n=this.i++,out=this.out;
+  if(n>=sr*duration){out.fill(0);return out;}
+  const test=mode==='steps',p=points[test?Math.floor(n/(10*sr)):0];
+  // Each test step contains an integer number of cycles. Both sine channels
+  // cross zero together at boundaries. No pause, DC term or gain carry-over.
+  const phase=test?tau*((n%sr)*p.hz%sr)/sr:this.phase;
+  const edge=test?1:Math.min(1,n/(.025*sr),(sr*duration-n)/(.025*sr));
+  if(!test)this.offset+=((axis==="circle"?Math.PI/2:0)-this.offset)*this.smooth;
+  for(let c=0;c<2;c++){
+   const gain=test?p.gain[c]:(this.current[c]+=(p.gain[c]-this.current[c])*this.smooth);
+   out[c]=gain*edge*Math.sin(phase+c*this.offset);
+  }
+  if(!test)this.phase=(phase+tau*p.hz/sr)%tau;
+  return out;
+ }
+}
