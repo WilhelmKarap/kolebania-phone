@@ -8,7 +8,14 @@ export function levels(f,mm,axis){
  const gain=k=>.30*mm/(rows[i][k]*(1-t)+rows[Math.ceil(f/5)][k]*t);
  return [axis==='y'?0:gain('x'),axis==='x'?0:gain('y')];
 }
-export function plan(test,f,mm,axis){
+export function plan(test,f,mm,axis,percent=null){
+ if(percent!==null){
+  if(!test||!['x','y','xy'].includes(axis)||!Number.isFinite(percent)||percent<0||percent>30)
+   throw Error('Уровень должен быть от 0 до 30 %.');
+  const a=percent/100;
+  const points=steps.map(hz=>({hz,gain:[axis==='y'?0:a,axis==='x'?0:a]}));
+  return {travel:true,mode:'steps',duration:120,percent,axis,points};
+ }
  const points=(test?steps:[f]).map(hz=>({hz,gain:levels(hz,mm,axis)}));
  return {travel:true,mode:test?'steps':'tone',duration:120,mm,axis,points};
 }
@@ -18,8 +25,16 @@ export class TravelGenerator{
   this.current=[...this.s.points[0].gain];this.smooth=1-Math.exp(-1/(.012*sr));
   this.out=[0,0];this.offset=s.axis==="circle"?Math.PI/2:0;
  }
- set(s){this.s=s;}
+ set(s){
+  // Apply a live level change at the next full cycle, preserving step timing.
+  if(this.i && this.s?.mode==='steps' && s.mode==='steps')this.pending=s;
+  else this.s=s;
+ }
  next(){
+  if(this.pending){
+   const f=this.s.points[Math.floor(this.i/(10*this.sr))]?.hz;
+   if(f && (this.i%this.sr)*f%this.sr<f){this.s=this.pending;this.pending=null;}
+  }
   const {mode,points,duration,axis}=this.s,sr=this.sr,n=this.i++,out=this.out;
   if(n>=sr*duration){out.fill(0);return out;}
   const test=mode==='steps',p=points[test?Math.floor(n/(10*sr)):0];

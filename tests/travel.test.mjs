@@ -51,3 +51,20 @@ test('tone level follows live frequency and channel selection',()=>{
   for(let c=0;c<2;c++)assert.ok(Math.abs(g.current[c]-levels(f,2,'xy')[c])<1e-10);
  }
 });
+test('manual output bypasses correction on every step, for each direction',()=>{
+ for(const axis of ['x','y','xy'])for(const level of [0,3,12.5,30]){
+  const s=plan(true,0,null,axis,level);
+  assert.equal(s.points.length,12);
+  for(const p of s.points)assert.deepEqual(p.gain,[axis==='y'?0:level/100,axis==='x'?0:level/100]);
+ }
+ for(const v of [-1,30.1,NaN])assert.throws(()=>plan(true,0,null,'x',v));
+});
+test('live level change waits for a new cycle, preserves time and pauses neither channel',()=>{
+ const g=new TravelGenerator(plan(true,0,null,'xy',3),48000);
+ g.i=480000+600;
+ g.set(plan(true,0,null,'xy',20));
+ assert.ok(Math.abs(g.next()[0]-.03)<1e-10);
+ while(g.i<483000)g.next();
+ assert.ok(g.next().every(x=>Math.abs(x-.20)<1e-10));
+ assert.equal(g.i,483001);
+});

@@ -1,4 +1,4 @@
-import {TravelGenerator} from './travel.js';
+import {TravelGenerator} from './travel.js?v=8';
 import {Generator,totalTime} from './dsp.js?v=6';
 class StereoGenerator extends AudioWorkletProcessor{
  constructor(o){super();this.g=new (o.processorOptions.travel?TravelGenerator:Generator)(o.processorOptions,sampleRate);this.sent=false;this.port.onmessage=e=>this.g.set(e.data);}
