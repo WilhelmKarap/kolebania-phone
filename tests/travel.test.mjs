@@ -119,3 +119,26 @@ test('all durations preserve 12 steps, zero-phase boundaries and exact stop',()=
   g.i=d*sr;assert.deepEqual(g.next(),[0,0]);
  }
 });
+import {multiplySteps,parseMultiplier} from '../dist/travel.js';
+test('apply each multiplier once after calibration and cap both outputs',()=>{
+ const factors=['0','0,5','2','4',...Array(8).fill(1)];
+ for(const s of [plan(true,0,null,'xy',10),plan(true,0,2,'x'),correctedSteps('y',8.5,2),interpolatedSteps('xy',8.5)]){
+  const result=multiplySteps(s,factors);
+  result.points.forEach((p,i)=>assert.deepEqual(p.gain,s.points[i].gain.map(v=>Math.min(.3,v*([0,.5,2,4][i]??1)))));
+ }
+ const s=multiplySteps(plan(true,0,null,'xy',10),factors);
+ assert.equal(s.points[3].limited,true);
+ assert.equal(s.points[2].limited,false);
+ assert.equal(parseMultiplier(' 1,25 '),1.25);
+ for(const bad of ['','-1','1,2.3','x','Infinity'])assert.throws(()=>parseMultiplier(bad));
+ assert.throws(()=>multiplySteps(s,[1]));
+});
+test('multipliers survive timed playback and level changes',()=>{
+ const values=Array(12).fill(1);values[0]=2;values[1]=0;
+ const build=p=>timedSteps(multiplySteps(plan(true,0,null,'x',p),values),60);
+ const g=new TravelGenerator(build(5),48000);
+ g.i=1200;assert.deepEqual(g.next(),[.1,0]);
+ g.set(build(10));while(g.i<6000)g.next();
+ assert.deepEqual(g.next(),[.2,0]);
+ g.i=5*48000+600;assert.deepEqual(g.next(),[0,0]);
+});

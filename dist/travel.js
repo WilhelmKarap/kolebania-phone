@@ -95,3 +95,21 @@ export class TravelGenerator{
   return out;
  }
 }
+
+// Apply after calibration, before the identical playback and file rendering paths.
+export function parseMultiplier(value){
+ const str=String(value).trim().replace(',','.');
+ if(!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(str)||!Number.isFinite(Number(str)))
+  throw Error('Введите неотрицательное число.');
+ return Number(str);
+}
+export function multiplySteps(s,values){
+ if(s.mode!=='steps'||!Array.isArray(values)||values.length!==steps.length)
+  throw Error('Нужны коэффициенты для всех 12 частот.');
+ const points=s.points.map((p,i)=>{
+  const multiplier=parseMultiplier(values[i]);
+  const raw=p.gain.map(v=>v*multiplier);
+  return {...p,multiplier,limited:raw.some(v=>v>.3+1e-12),gain:raw.map(v=>Math.min(.3,v))};
+ });
+ return {...s,custom:true,points};
+}
